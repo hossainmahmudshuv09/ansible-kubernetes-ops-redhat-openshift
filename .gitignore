@@ -1,0 +1,27 @@
+# Real inventories, cluster files, backups and secrets stay local
+inventory/*
+!inventory/example.yml
+clusters/
+backups/
+auth/
+*.iso
+*.db
+*.tar.gz
+install-config.yaml
+agent-config.yaml
+.openshift_install*
+pull-secret*
+kubeconfig*
+kubeadmin-password
+*.vault
+.vault_pass*
+*.pem
+*.key
+id_*
+
+# Working files
+*.retry
+*.log
+.ansible/
+.venv/
+__pycache__/

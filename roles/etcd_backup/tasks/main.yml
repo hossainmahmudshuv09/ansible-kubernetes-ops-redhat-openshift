@@ -1,0 +1,47 @@
+---
+- name: Read the control plane nodes
+  ansible.builtin.command:
+    argv:
+      - oc
+      - get
+      - nodes
+      - -l
+      - node-role.kubernetes.io/control-plane
+      - -o
+      - jsonpath={range .items[*]}{.metadata.name} {.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}
+  register: etcd_backup_nodes
+  changed_when: false
+
+- name: Read the cluster proxy settings
+  ansible.builtin.command:
+    argv: [oc, get, proxy, cluster, -o, json]
+  register: etcd_backup_proxy
+  changed_when: false
+  no_log: true
+
+- name: Choose one ready node and a backup name
+  ansible.builtin.set_fact:
+    etcd_backup_node: "{{ etcd_backup_nodes.stdout_lines | select('search', ' True$') | map('split') | map('first') | first | default('') }}"
+    etcd_backup_name: "ansible-{{ now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}"
+
+- name: Confirm a control plane node is ready
+  ansible.builtin.assert:
+    that: etcd_backup_node | length > 0
+    fail_msg: No control plane node is ready
+
+- name: Create the backup on the node
+  ansible.builtin.command:
+    argv: "{{ etcd_backup_debug + etcd_backup_env + ['/usr/local/bin/cluster-backup.sh', etcd_backup_path] }}"
+  vars:
+    etcd_backup_status: "{{ (etcd_backup_proxy.stdout | from_json).status | default({}, true) }}"
+    etcd_backup_env:
+      - env
+      - "HTTP_PROXY={{ etcd_backup_status.httpProxy | default('') }}"
+      - "HTTPS_PROXY={{ etcd_backup_status.httpsProxy | default('') }}"
+      - "NO_PROXY={{ etcd_backup_status.noProxy | default('') }}"
+  changed_when: true
+  # A proxy address can contain a password.
+  no_log: "{{ etcd_backup_status.httpProxy is defined or etcd_backup_status.httpsProxy is defined }}"
+
+- name: Copy the backup and remove it from the node
+  ansible.builtin.include_tasks: copy.yml

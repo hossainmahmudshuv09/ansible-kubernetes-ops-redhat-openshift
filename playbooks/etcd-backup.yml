@@ -1,0 +1,8 @@
+---
+- name: Back up OpenShift etcd
+  hosts: localhost
+  gather_facts: false
+  environment:
+    KUBECONFIG: "{{ ocp_kubeconfig }}"
+  roles:
+    - role: etcd_backup

@@ -1,0 +1,91 @@
+---
+- name: Confirm the cluster settings
+  ansible.builtin.assert:
+    that:
+      - ocp_platform in ['baremetal', 'none']
+      - agent_iso_masters | length in [1, 3]
+      - agent_iso_masters | length + agent_iso_workers | length == ocp_hosts | length
+      - agent_iso_masters | length == 3 or (ocp_platform == 'none' and agent_iso_workers | length == 0)
+      - ocp_hosts | map(attribute='name') | unique | length == ocp_hosts | length
+      - ocp_hosts | map(attribute='mac') | map('lower') | unique | length == ocp_hosts | length
+      - ocp_hosts | map(attribute='ip') | unique | length == ocp_hosts | length
+    fail_msg: >-
+      Check ocp_platform and ocp_hosts. Use three masters, or one master with no
+      workers on platform none. Names, MAC addresses and IPs must be unique.
+
+- name: Confirm the virtual IPs
+  ansible.builtin.assert:
+    that:
+      - ocp_api_vip != ocp_ingress_vip
+      - ocp_api_vip not in ocp_hosts | map(attribute='ip')
+      - ocp_ingress_vip not in ocp_hosts | map(attribute='ip')
+    fail_msg: The API and ingress virtual IPs must be different, unused addresses
+  when: ocp_platform == 'baremetal'
+
+- name: Confirm the required tools are installed
+  ansible.builtin.command:
+    argv: "{{ item }}"
+  loop:
+    - [openshift-install, version]
+    - [nmstatectl, --version]
+  changed_when: false
+  check_mode: false
+
+- name: Resolve the cluster DNS names
+  ansible.builtin.command:
+    argv: [getent, ahostsv4, "{{ item }}.{{ ocp_cluster_name }}.{{ ocp_base_domain }}"]
+  loop: "{{ ['api', 'test.apps'] + (['api-int'] if ocp_platform == 'none' else []) }}"
+  register: agent_iso_dns
+  changed_when: false
+  check_mode: false
+  when: agent_iso_check_dns | bool
+
+- name: Confirm DNS points to the virtual IPs
+  ansible.builtin.assert:
+    that:
+      - agent_iso_dns.results[0].stdout.split()[0] == ocp_api_vip
+      - agent_iso_dns.results[1].stdout.split()[0] == ocp_ingress_vip
+    fail_msg: The api and *.apps DNS records must point to ocp_api_vip and ocp_ingress_vip
+  when:
+    - agent_iso_check_dns | bool
+    - ocp_platform == 'baremetal'
+
+- name: Create the private installation directory
+  ansible.builtin.file:
+    path: "{{ ocp_install_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Look for an existing ISO
+  ansible.builtin.stat:
+    path: "{{ agent_iso_file }}"
+    get_checksum: false
+  register: agent_iso_existing
+
+- name: Build the ISO
+  when: not agent_iso_existing.stat.exists
+  block:
+    - name: Write the installer configuration
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "{{ ocp_install_dir }}/{{ item }}"
+        mode: "0600"
+      loop:
+        - install-config.yaml
+        - agent-config.yaml
+      no_log: true
+
+    # The installer deletes both configuration files after reading them.
+    - name: Create the agent ISO
+      ansible.builtin.command:
+        argv: [openshift-install, --dir, "{{ ocp_install_dir }}", agent, create, image]
+        creates: "{{ agent_iso_file }}"
+
+    - name: Restrict access to the ISO
+      ansible.builtin.file:
+        path: "{{ agent_iso_file }}"
+        mode: "0600"
+
+- name: Show the next step
+  ansible.builtin.debug:
+    msg: "Boot every host from {{ agent_iso_file }}, then run playbooks/wait-install.yml. This erases the installation disks."

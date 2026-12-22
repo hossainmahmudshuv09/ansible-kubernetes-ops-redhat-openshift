@@ -1,0 +1,42 @@
+---
+- name: Read cluster operators
+  ansible.builtin.command:
+    argv: [oc, get, clusteroperators, -o, json]
+  register: cluster_health_operators
+  changed_when: false
+  check_mode: false
+  retries: "{{ cluster_health_retries }}"
+  delay: "{{ cluster_health_delay }}"
+  until:
+    - cluster_health_operators.rc == 0
+    - >-
+      {'clusteroperators': cluster_health_operators.stdout | from_json,
+      'nodes': {'items': []}, 'machineconfigpools': {'items': []},
+      'certificatesigningrequests': {'items': []}} | openshift_problems | length == 0
+  failed_when: cluster_health_operators.rc != 0
+
+- name: Read nodes, machine config pools and certificate requests
+  ansible.builtin.command:
+    argv: [oc, get, "{{ item }}", -o, json]
+  loop:
+    - nodes
+    - machineconfigpools
+    - certificatesigningrequests
+  loop_control:
+    label: "{{ item }}"
+  register: cluster_health_resources
+  changed_when: false
+  check_mode: false
+
+- name: Report cluster health
+  ansible.builtin.assert:
+    that: cluster_health_problems | length == 0
+    success_msg: The cluster is healthy
+    fail_msg: "{{ cluster_health_problems | join('; ') }}"
+  vars:
+    cluster_health_problems: >-
+      {{ {'clusteroperators': cluster_health_operators.stdout | from_json,
+      'nodes': cluster_health_resources.results[0].stdout | from_json,
+      'machineconfigpools': cluster_health_resources.results[1].stdout | from_json,
+      'certificatesigningrequests': cluster_health_resources.results[2].stdout | from_json}
+      | openshift_problems }}

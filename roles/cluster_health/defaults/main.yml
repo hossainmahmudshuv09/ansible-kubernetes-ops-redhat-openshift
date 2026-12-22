@@ -1,0 +1,4 @@
+---
+# Raise the retries to wait for a cluster that is still settling.
+cluster_health_retries: 1
+cluster_health_delay: 30

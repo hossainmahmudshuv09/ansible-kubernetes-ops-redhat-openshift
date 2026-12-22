@@ -1,0 +1,32 @@
+---
+# Example only. Copy to inventory/hosts.yml, which Git ignores.
+# Everything runs on the control node, so localhost is the only host.
+all:
+  hosts:
+    localhost:
+      ansible_connection: local
+      ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  vars:
+    ocp_cluster_name: lab
+    ocp_base_domain: example.com
+    ocp_install_dir: "{{ lookup('env', 'HOME') }}/clusters/lab"
+    ocp_kubeconfig: "{{ ocp_install_dir }}/auth/kubeconfig"
+    ocp_pull_secret_file: "{{ lookup('env', 'HOME') }}/pull-secret.json"
+    ocp_ssh_key_file: "{{ lookup('env', 'HOME') }}/.ssh/id_ed25519.pub"
+
+    ocp_platform: baremetal
+    ocp_api_vip: 192.0.2.5
+    ocp_ingress_vip: 192.0.2.6
+    ocp_machine_network: 192.0.2.0/24
+    ocp_cluster_network: 10.128.0.0/14
+    ocp_service_network: 172.30.0.0/16
+    ocp_gateway: 192.0.2.1
+    ocp_dns_servers: [192.0.2.2]
+
+    # WARNING: root_device is erased during installation.
+    ocp_hosts:
+      - {name: master-0, role: master, nic: ens192, mac: "00:50:56:00:00:10", ip: 192.0.2.10, root_device: /dev/sda}
+      - {name: master-1, role: master, nic: ens192, mac: "00:50:56:00:00:11", ip: 192.0.2.11, root_device: /dev/sda}
+      - {name: master-2, role: master, nic: ens192, mac: "00:50:56:00:00:12", ip: 192.0.2.12, root_device: /dev/sda}
+      - {name: worker-0, role: worker, nic: ens192, mac: "00:50:56:00:00:20", ip: 192.0.2.20, root_device: /dev/sda}
+      - {name: worker-1, role: worker, nic: ens192, mac: "00:50:56:00:00:21", ip: 192.0.2.21, root_device: /dev/sda}

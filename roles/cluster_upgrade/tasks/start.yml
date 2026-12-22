@@ -1,0 +1,66 @@
+---
+- name: Check the cluster before the update
+  ansible.builtin.include_role:
+    name: cluster_health
+
+- name: Look for active machine health checks
+  ansible.builtin.command:
+    argv: [oc, get, machinehealthcheck, -n, openshift-machine-api, -o, json]
+  register: cluster_upgrade_mhc
+  changed_when: false
+  check_mode: false
+  failed_when:
+    - cluster_upgrade_mhc.rc != 0
+    - "'have a resource type' not in cluster_upgrade_mhc.stderr"
+
+- name: Confirm machine health checks are paused
+  ansible.builtin.assert:
+    that: "'cluster.x-k8s.io/paused' in (item.metadata.annotations | default({}))"
+    fail_msg: >-
+      Pause it first, and resume it after the update:
+      oc -n openshift-machine-api annotate mhc {{ item.metadata.name }} cluster.x-k8s.io/paused=""
+  loop: "{{ (cluster_upgrade_mhc.stdout | default('{}', true) | from_json).get('items', []) }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+
+# Patch updates are allowed while Upgradeable is False. Larger ones are not.
+- name: Confirm the cluster accepts a new minor or major release
+  ansible.builtin.assert:
+    that: cluster_upgrade_blocks | length == 0
+    fail_msg: "Resolve this first: {{ cluster_upgrade_blocks | map(attribute='message') | join('; ') }}"
+  vars:
+    cluster_upgrade_status: "{{ (cluster_upgrade_before.stdout | from_json).status }}"
+    cluster_upgrade_blocks: >-
+      {{ cluster_upgrade_status.conditions | selectattr('type', 'equalto', 'Upgradeable')
+      | selectattr('status', 'equalto', 'False') | list }}
+  when: >-
+    cluster_upgrade_status.history[0].version.split('.')[:2]
+    != ocp_target_version.split('.')[:2]
+
+- name: Set the update channel
+  ansible.builtin.command:
+    argv: [oc, adm, upgrade, channel, "{{ ocp_channel }}"]
+  changed_when: true
+  when:
+    - ocp_channel | default('') | length > 0
+    - (cluster_upgrade_before.stdout | from_json).spec.channel | default('') != ocp_channel
+
+- name: Wait for the target to be a recommended update
+  ansible.builtin.command:
+    argv: [oc, get, clusterversion, version, -o, json]
+  register: cluster_upgrade_available
+  changed_when: false
+  retries: 10
+  delay: 15
+  until: >-
+    ocp_target_version in ((cluster_upgrade_available.stdout | from_json).status.availableUpdates
+    | default([], true) | map(attribute='version'))
+
+- name: Back up etcd before the update
+  ansible.builtin.include_role:
+    name: etcd_backup
+
+- name: Start the update
+  ansible.builtin.command:
+    argv: [oc, adm, upgrade, "--to={{ ocp_target_version }}"]
+  changed_when: true

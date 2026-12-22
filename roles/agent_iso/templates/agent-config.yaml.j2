@@ -1,0 +1,39 @@
+apiVersion: v1beta1
+kind: AgentConfig
+metadata:
+  name: {{ ocp_cluster_name }}
+rendezvousIP: {{ agent_iso_masters[0].ip }}
+hosts:
+{% for host in agent_iso_masters + agent_iso_workers %}
+  - hostname: {{ host.name }}
+    role: {{ host.role }}
+    interfaces:
+      - name: {{ host.nic }}
+        macAddress: "{{ host.mac }}"
+    rootDeviceHints:
+      deviceName: {{ host.root_device }}
+    networkConfig:
+      interfaces:
+        - name: {{ host.nic }}
+          type: ethernet
+          state: up
+          mac-address: "{{ host.mac }}"
+          ipv4:
+            enabled: true
+            dhcp: false
+            address:
+              - ip: {{ host.ip }}
+                prefix-length: {{ ocp_machine_network.split('/')[1] }}
+      dns-resolver:
+        config:
+          server:
+{% for server in ocp_dns_servers %}
+            - {{ server }}
+{% endfor %}
+      routes:
+        config:
+          - destination: 0.0.0.0/0
+            next-hop-address: {{ ocp_gateway }}
+            next-hop-interface: {{ host.nic }}
+            table-id: 254
+{% endfor %}

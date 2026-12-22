@@ -1,0 +1,21 @@
+---
+- name: Wait for the OpenShift installation
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Wait for the bootstrap to finish
+      ansible.builtin.command:
+        argv: [openshift-install, --dir, "{{ ocp_install_dir }}", agent, wait-for, bootstrap-complete]
+      changed_when: false
+
+    # The output contains the kubeadmin password. For errors, read
+    # .openshift_install.log in the installation directory.
+    - name: Wait for the installation to finish
+      ansible.builtin.command:
+        argv: [openshift-install, --dir, "{{ ocp_install_dir }}", agent, wait-for, install-complete]
+      changed_when: false
+      no_log: true
+
+    - name: Show where the credentials are
+      ansible.builtin.debug:
+        msg: "Installed. The kubeconfig is {{ ocp_install_dir }}/auth/kubeconfig"

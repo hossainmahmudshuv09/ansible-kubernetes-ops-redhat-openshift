@@ -1,0 +1,8 @@
+---
+- name: Check OpenShift health
+  hosts: localhost
+  gather_facts: false
+  environment:
+    KUBECONFIG: "{{ ocp_kubeconfig }}"
+  roles:
+    - role: cluster_health

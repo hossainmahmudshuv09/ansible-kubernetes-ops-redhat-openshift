@@ -1,0 +1,6 @@
+---
+- name: Create the OpenShift agent ISO
+  hosts: localhost
+  gather_facts: false
+  roles:
+    - role: agent_iso

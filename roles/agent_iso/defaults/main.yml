@@ -1,0 +1,5 @@
+---
+agent_iso_check_dns: true
+agent_iso_file: "{{ ocp_install_dir }}/agent.x86_64.iso"
+agent_iso_masters: "{{ ocp_hosts | selectattr('role', 'equalto', 'master') | list }}"
+agent_iso_workers: "{{ ocp_hosts | selectattr('role', 'equalto', 'worker') | list }}"

@@ -1,0 +1,60 @@
+---
+- name: Read the checksums on the node
+  ansible.builtin.command:
+    argv: "{{ etcd_backup_debug + ['find', etcd_backup_path, '-type', 'f', '-exec', 'sha256sum', '{}', '+'] }}"
+  register: etcd_backup_sums
+  changed_when: false
+
+- name: Confirm both backup files exist
+  ansible.builtin.assert:
+    that:
+      - etcd_backup_sums.stdout_lines | length == 2
+      - etcd_backup_sums.stdout is search('/snapshot_[^/]+\.db')
+      - etcd_backup_sums.stdout is search('/static_kuberesources_[^/]+\.tar\.gz')
+    fail_msg: "The backup on {{ etcd_backup_node }} is not complete. Check {{ etcd_backup_path }}"
+
+- name: Create a private local directory
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop:
+    - "{{ etcd_backup_dir }}"
+    - "{{ etcd_backup_local }}"
+
+- name: Copy the backup files off the cluster
+  ansible.builtin.shell:
+    cmd: >-
+      umask 077 &&
+      {{ (etcd_backup_debug + ['cat', item.split()[1]]) | map('quote') | join(' ') }}
+      > {{ (etcd_backup_local ~ '/' ~ item.split()[1] | basename) | quote }}
+    creates: "{{ etcd_backup_local }}/{{ item.split()[1] | basename }}"
+  loop: "{{ etcd_backup_sums.stdout_lines }}"
+  loop_control:
+    label: "{{ item.split()[1] | basename }}"
+
+- name: Read the local checksums
+  ansible.builtin.stat:
+    path: "{{ etcd_backup_local }}/{{ item.split()[1] | basename }}"
+    checksum_algorithm: sha256
+  loop: "{{ etcd_backup_sums.stdout_lines }}"
+  loop_control:
+    label: "{{ item.split()[1] | basename }}"
+  register: etcd_backup_copies
+
+- name: Confirm the copies match
+  ansible.builtin.assert:
+    that: item.stat.checksum == item.item.split()[0]
+    fail_msg: "The copy is damaged. The original is still on {{ etcd_backup_node }} in {{ etcd_backup_path }}"
+  loop: "{{ etcd_backup_copies.results }}"
+  loop_control:
+    label: "{{ item.stat.path | basename }}"
+
+- name: Remove the verified copy from the node
+  ansible.builtin.command:
+    argv: "{{ etcd_backup_debug + ['rm', '-rf', '--', etcd_backup_path] }}"
+  changed_when: true
+
+- name: Show the backup location
+  ansible.builtin.debug:
+    msg: "Backup saved in {{ etcd_backup_local }}"

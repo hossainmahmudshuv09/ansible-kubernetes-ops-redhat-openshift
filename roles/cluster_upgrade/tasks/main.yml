@@ -1,0 +1,44 @@
+---
+- name: Confirm a target version was given
+  ansible.builtin.assert:
+    that: ocp_target_version | default('') is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+    fail_msg: Set ocp_target_version, for example -e ocp_target_version=5.0.6
+
+- name: Read the cluster version
+  ansible.builtin.command:
+    argv: [oc, get, clusterversion, version, -o, json]
+  register: cluster_upgrade_before
+  changed_when: false
+  check_mode: false
+
+# The newest history entry shows what the cluster runs or is moving to.
+- name: Prepare and start the update
+  when: (cluster_upgrade_before.stdout | from_json).status.history[0].version != ocp_target_version
+  ansible.builtin.include_tasks: start.yml
+
+- name: Wait for the control plane update to complete
+  ansible.builtin.command:
+    argv: [oc, get, clusterversion, version, -o, json]
+  register: cluster_upgrade_after
+  changed_when: false
+  retries: "{{ cluster_upgrade_retries }}"
+  delay: "{{ cluster_upgrade_delay }}"
+  until:
+    - cluster_upgrade_after.rc == 0
+    - (cluster_upgrade_after.stdout | from_json).status.history[0].version == ocp_target_version
+    - (cluster_upgrade_after.stdout | from_json).status.history[0].state == 'Completed'
+
+- name: Wait for every machine config pool to finish
+  ansible.builtin.command:
+    argv: [oc, wait, machineconfigpool, --all, --for=condition=Updated, --timeout=30s]
+  register: cluster_upgrade_pools
+  changed_when: false
+  retries: "{{ cluster_upgrade_retries }}"
+  delay: "{{ cluster_upgrade_delay }}"
+  until: cluster_upgrade_pools.rc == 0
+
+- name: Check the cluster after the update
+  ansible.builtin.include_role:
+    name: cluster_health
+  vars:
+    cluster_health_retries: 20

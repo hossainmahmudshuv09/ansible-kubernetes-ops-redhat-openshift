@@ -1,0 +1,8 @@
+---
+- name: Update OpenShift
+  hosts: localhost
+  gather_facts: false
+  environment:
+    KUBECONFIG: "{{ ocp_kubeconfig }}"
+  roles:
+    - role: cluster_upgrade

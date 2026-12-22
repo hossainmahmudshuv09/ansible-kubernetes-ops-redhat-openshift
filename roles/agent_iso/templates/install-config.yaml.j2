@@ -1,0 +1,35 @@
+apiVersion: v1
+baseDomain: {{ ocp_base_domain }}
+metadata:
+  name: {{ ocp_cluster_name }}
+controlPlane:
+  architecture: amd64
+  hyperthreading: Enabled
+  name: master
+  replicas: {{ agent_iso_masters | length }}
+compute:
+  - architecture: amd64
+    hyperthreading: Enabled
+    name: worker
+    replicas: {{ agent_iso_workers | length }}
+networking:
+  networkType: OVNKubernetes
+  machineNetwork:
+    - cidr: {{ ocp_machine_network }}
+  clusterNetwork:
+    - cidr: {{ ocp_cluster_network }}
+      hostPrefix: 23
+  serviceNetwork:
+    - {{ ocp_service_network }}
+platform:
+{% if ocp_platform == 'baremetal' %}
+  baremetal:
+    apiVIPs:
+      - {{ ocp_api_vip }}
+    ingressVIPs:
+      - {{ ocp_ingress_vip }}
+{% else %}
+  none: {}
+{% endif %}
+pullSecret: {{ lookup('ansible.builtin.file', ocp_pull_secret_file) | string | trim | to_json }}
+sshKey: {{ lookup('ansible.builtin.file', ocp_ssh_key_file) | trim | to_json }}

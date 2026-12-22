@@ -1,0 +1,3 @@
+---
+etcd_backup_dir: "{{ lookup('env', 'HOME') }}/openshift-backups/{{ ocp_cluster_name }}"
+etcd_backup_node_dir: /home/core/assets/backup

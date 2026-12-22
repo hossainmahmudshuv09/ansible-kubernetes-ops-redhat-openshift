@@ -1,0 +1,4 @@
+---
+etcd_backup_path: "{{ etcd_backup_node_dir }}/{{ etcd_backup_name }}"
+etcd_backup_local: "{{ etcd_backup_dir }}/{{ etcd_backup_name }}"
+etcd_backup_debug: [oc, debug, --as-root, "node/{{ etcd_backup_node }}", --, chroot, /host]

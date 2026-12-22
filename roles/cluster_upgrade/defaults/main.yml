@@ -1,0 +1,4 @@
+---
+# 180 checks, one minute apart
+cluster_upgrade_retries: 180
+cluster_upgrade_delay: 60
